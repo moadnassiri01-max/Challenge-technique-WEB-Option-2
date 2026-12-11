@@ -10,9 +10,10 @@ export type User = {
 const cache = globalThis as unknown as { db?: Level<string, unknown> };
 
 // leveldb locks its folder, and next loads this module once per bundle and per hot reload
-export const db = (cache.db ??= new Level<string, unknown>("data/db", {
-  valueEncoding: "json",
-}));
+export const db = (cache.db ??= new Level<string, unknown>(
+  process.env.DB_PATH ?? "data/db",
+  { valueEncoding: "json" },
+));
 
 export async function getUser(username: string) {
   return (await db.get(`user:${username}`)) as User | undefined;

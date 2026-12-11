@@ -6,7 +6,7 @@ Next.js 16 (App Router), TypeScript, Tailwind CSS v4, LevelDB (`level`), `jose`,
 
 ## Setup
 
-Requires Node 20+.
+Requires Node 22+.
 
 ```bash
 npm install
@@ -19,6 +19,7 @@ Fill in `.env.local`:
 | --------------------- | ------------------------------------------------------------------------------------------- |
 | `SESSION_SECRET`      | Key used to sign session JWTs. Generate one with `openssl rand -base64 32`.                 |
 | `UNSPLASH_ACCESS_KEY` | Access key of an app created at [unsplash.com/developers](https://unsplash.com/developers). |
+| `DB_PATH` (optional)  | LevelDB folder, `data/db` by default.                                                       |
 
 Then seed the users and start the app:
 
@@ -40,6 +41,17 @@ LevelDB locks its folder (`data/db`), so stop the dev server before running `npm
 
 Other scripts: `npm run lint`, `npm run format`, `npm run build`.
 
+## Tests
+
+```bash
+npm test                          # unit tests (Vitest)
+npx playwright install chromium   # once
+npm run test:e2e                  # browser tests (Playwright)
+```
+
+- **Unit tests** (`tests/unit`) run the real `login` action, session and route handlers against a temporary LevelDB folder per file. Only `next/headers`, `next/navigation` and Unsplash's `fetch` are mocked. They cover each login message, the 30-day cookie, tampered tokens, likes per user, invalid ids, the `liked` flag on photos and the `502` on Unsplash errors.
+- **End-to-end tests** (`tests/e2e`) build and start the app on port 3100 with its own database (`data/e2e`). `/api/photos` is mocked in the browser, so no Unsplash key is needed. They cover redirects, login errors, logout, the remember-me cookie, infinite scroll with a duplicate photo, the error and retry state, and the like rollback.
+
 ## Project structure
 
 ```
@@ -56,6 +68,8 @@ src/app/photo-card.tsx             photo card
 src/app/like-button.tsx            optimistic like button
 src/app/api/photos/route.ts        GET photos for a page, with the user's likes
 src/app/api/likes/[photoId]/route.ts  PUT to like, DELETE to unlike
+tests/unit/                        Vitest tests
+tests/e2e/                         Playwright tests
 ```
 
 ## Technical choices
@@ -96,7 +110,7 @@ src/app/api/likes/[photoId]/route.ts  PUT to like, DELETE to unlike
 
 ## What I would improve with more time
 
-- Tests: unit tests for `login` and the likes routes, and Playwright end-to-end tests for login, scroll and likes against a mocked Unsplash.
+- CI: run lint, unit and end-to-end tests on every push with GitHub Actions.
 - Session revocation: a JWT cannot be revoked before it expires. Storing a session id in LevelDB would allow real logout everywhere and blocking a user immediately.
 - Rate limiting on login, and running bcrypt even for unknown usernames so response time does not reveal which accounts exist.
 - CSRF: `SameSite=Lax` and Server Actions' origin check cover the main cases; the like routes could also check the `Origin` header.
