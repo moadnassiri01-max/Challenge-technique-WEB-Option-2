@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { getLikedIds } from "@/lib/db";
 import { getSession } from "@/lib/session";
 import { getPhotos } from "@/lib/unsplash";
 
@@ -14,7 +15,14 @@ export async function GET(request: NextRequest) {
   );
 
   try {
-    return Response.json(await getPhotos(page));
+    const photos = await getPhotos(page);
+    const liked = await getLikedIds(
+      session.userId,
+      photos.map((photo) => photo.id),
+    );
+    return Response.json(
+      photos.map((photo) => ({ ...photo, liked: liked.has(photo.id) })),
+    );
   } catch (error) {
     console.error(error);
     return Response.json({ error: "Could not load photos" }, { status: 502 });

@@ -4,6 +4,7 @@ export type Photo = {
   color: string;
   url: string;
   author: { name: string; avatar: string; link: string };
+  liked: boolean;
 };
 
 type UnsplashPhoto = {
@@ -18,7 +19,7 @@ type UnsplashPhoto = {
   };
 };
 
-export async function getPhotos(page: number): Promise<Photo[]> {
+export async function getPhotos(page: number): Promise<Omit<Photo, "liked">[]> {
   const key = process.env.UNSPLASH_ACCESS_KEY;
   if (!key) throw new Error("UNSPLASH_ACCESS_KEY is not set");
 

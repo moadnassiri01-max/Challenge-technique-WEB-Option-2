@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type { Photo } from "@/lib/unsplash";
+import { LikeButton } from "./like-button";
 
 export function PhotoCard({ photo }: { photo: Photo }) {
   return (
@@ -35,6 +36,7 @@ export function PhotoCard({ photo }: { photo: Photo }) {
             {photo.author.name}
           </span>
         </a>
+        <LikeButton photoId={photo.id} liked={photo.liked} />
       </div>
     </article>
   );
