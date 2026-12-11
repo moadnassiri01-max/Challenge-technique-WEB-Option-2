@@ -1,36 +1,106 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Photos
 
-## Getting Started
+A Next.js app to sign in, browse Unsplash photos with infinite scroll, and like them.
 
-First, run the development server:
+Next.js 16 (App Router), TypeScript, Tailwind CSS v4, LevelDB (`level`), `jose`, `bcryptjs`.
+
+## Setup
+
+Requires Node 20+.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Fill in `.env.local`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable              | Description                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `SESSION_SECRET`      | Key used to sign session JWTs. Generate one with `openssl rand -base64 32`.                 |
+| `UNSPLASH_ACCESS_KEY` | Access key of an app created at [unsplash.com/developers](https://unsplash.com/developers). |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Then seed the users and start the app:
 
-## Learn More
+```bash
+npm run seed
+npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+Open http://localhost:3000.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Username | Password   | Result                                |
+| -------- | ---------- | ------------------------------------- |
+| muser1   | mpassword1 | Signed in                             |
+| muser2   | mpassword2 | Signed in                             |
+| muser3   | mpassword3 | "Ce compte a été bloqué."             |
+| other    | any        | "Informations de connexion invalides" |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+LevelDB locks its folder (`data/db`), so stop the dev server before running `npm run seed` again.
 
-## Deploy on Vercel
+Other scripts: `npm run lint`, `npm run format`, `npm run build`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project structure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+scripts/seed.ts                    seed users with bcrypt hashes
+src/proxy.ts                       redirects to /login without a valid session
+src/lib/db.ts                      LevelDB instance, users and likes
+src/lib/session.ts                 JWT session cookie (sign, verify, delete)
+src/lib/auth.ts                    login and logout server actions
+src/lib/unsplash.ts                Unsplash API client (server only)
+src/app/login/                     login page, form and testimonial carousel
+src/app/page.tsx                   home page with header and gallery
+src/app/gallery.tsx                infinite scroll grid
+src/app/photo-card.tsx             photo card
+src/app/like-button.tsx            optimistic like button
+src/app/api/photos/route.ts        GET photos for a page, with the user's likes
+src/app/api/likes/[photoId]/route.ts  PUT to like, DELETE to unlike
+```
+
+## Technical choices
+
+**Authentication**
+
+- Login and logout are Server Actions used with `useActionState`. No API route is needed for the form, and it works before JavaScript loads.
+- The password is checked before the blocked status, so the "blocked" message is only shown to someone who knows the password and cannot be used to discover accounts.
+- The session is an HS256 JWT signed with `jose`, stored in an `httpOnly`, `SameSite=Lax` cookie (`Secure` in production). "Remember for 30 days" sets `maxAge` to 30 days; otherwise it is a browser session cookie. The JWT itself expires after 30 days or 1 day.
+- `src/proxy.ts` (the Next 16 name for middleware) protects pages. API routes are excluded from it and check the session themselves, so they answer with a JSON `401` instead of an HTML redirect.
+
+**Database**
+
+- Keys follow the requested format: `user:<username>` and `like:<userId>:<photoId>`, with JSON values.
+- The liked state for a page of photos is read with one `getMany` on exactly those keys, so the cost does not grow with the total number of likes.
+- The `Level` instance is stored on `globalThis`, because LevelDB allows one open handle per folder and Next loads the module once per bundle and on every hot reload.
+- `level` is listed in `serverExternalPackages` because its native binding cannot be bundled.
+- The seed script keeps existing user ids, so re-running it does not orphan likes.
+
+**Photos**
+
+- The Unsplash key is only read in `src/lib/unsplash.ts`, called from a route handler, and never sent to the browser.
+- Unsplash responses are cached for an hour with `fetch`'s `revalidate`, because demo keys allow 50 requests per hour. Failed responses are not cached.
+- Infinite scroll uses an `IntersectionObserver` on an element below the grid, with a 600px `rootMargin` to load before the user reaches the bottom. The observer only exists while the gallery is idle, so a page can never be requested twice. Photos are deduplicated by id because Unsplash can return the same photo on two pages.
+- The gallery has a loading state (skeleton cards), an error state with a retry button, and an end state.
+- Photographer names link to their Unsplash profile, as the Unsplash API guidelines require.
+
+**Likes**
+
+- `PUT /api/likes/:id` likes and `DELETE` unlikes. Both are idempotent, so a repeated request cannot flip the state by mistake.
+- The heart updates immediately and rolls back if the request fails. The button is disabled while its request is in flight, so requests for the same photo cannot arrive out of order.
+- Photo ids are validated (`[\w-]+`) so a crafted id cannot write outside its key.
+
+**Other**
+
+- `cacheComponents` is disabled: every page depends on the signed-in user, so it would only add `Suspense` boundaries around cookie reads.
+- `bcryptjs` is used instead of `bcrypt`: same algorithm and hash format, no native build step.
+
+## What I would improve with more time
+
+- Tests: unit tests for `login` and the likes routes, and Playwright end-to-end tests for login, scroll and likes against a mocked Unsplash.
+- Session revocation: a JWT cannot be revoked before it expires. Storing a session id in LevelDB would allow real logout everywhere and blocking a user immediately.
+- Rate limiting on login, and running bcrypt even for unknown usernames so response time does not reveal which accounts exist.
+- CSRF: `SameSite=Lax` and Server Actions' origin check cover the main cases; the like routes could also check the `Origin` header.
+- Render the first page of photos on the server for a faster first paint, then continue with infinite scroll.
+- Like counts per photo, a "Liked" page, and redirecting to `/login` when a like request returns `401`.
+- Image placeholders using Unsplash's `blur_hash`.
+- A shared database for production: LevelDB is embedded and single-process, so it does not work with several server instances.
