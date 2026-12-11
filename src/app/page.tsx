@@ -1,5 +1,6 @@
 import { logout } from "@/lib/auth";
 import { getSession } from "@/lib/session";
+import { Gallery } from "./gallery";
 
 export default async function Home() {
   const session = await getSession();
@@ -15,6 +16,9 @@ export default async function Home() {
           </button>
         </form>
       </header>
+      <section className="mt-8">
+        <Gallery />
+      </section>
     </main>
   );
 }
